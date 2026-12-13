@@ -41,15 +41,19 @@ const save=s=>localStorage.setItem('lset',JSON.stringify(s));
 const SIDE={en:'انگلیسی',fa:'فارسی'};
 
 /* ---- pronunciation: download once (US accent), keep in phone storage ---- */
-async function grab(u){const r=await fetch(u);if(!r.ok)throw 0;const b=await r.blob();if(b.size<1500)throw 0;return b}
+async function grab(u){const r=await fetch(u);if(!r.ok)throw 'HTTP '+r.status;let b=await r.blob();if(b.size<1500)throw 'small';if(!/audio/.test(b.type))b=new Blob([b],{type:'audio/mpeg'});return b}
 async function getAudio(c){
  if(c.audio||c.noaudio)return;
- const w=encodeURIComponent(c.en.trim().toLowerCase());
- const src=[async()=>{const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+w);if(!r.ok)throw 0;const j=await r.json();const u=j.flatMap(e=>e.phonetics||[]).map(p=>p.audio).find(x=>x&&/-us\./.test(x));if(!u)throw 0;return grab(u)},
- ()=>grab('https://dict.youdao.com/dictvoice?audio='+w+'&type=2'),
- ()=>grab('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q='+w)];
- for(const f of src){try{c.audio=await f();c.tries=0;await put(c);return}catch(e){}}
- c.tries=(c.tries||0)+1;if(c.tries>=3&&navigator.onLine)c.noaudio=1;await put(c);
+ const raw=c.en.trim().toLowerCase(),w=encodeURIComponent(raw),us=encodeURIComponent(raw.replace(/\s+/g,'_'));
+ const src=[
+ ['google-dict',()=>grab('https://ssl.gstatic.com/dictionary/static/sounds/20200429/'+us+'--_us_1.mp3')],
+ ['dictapi',async()=>{const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+w);if(!r.ok)throw 'HTTP '+r.status;const j=await r.json();const u=j.flatMap(e=>e.phonetics||[]).map(p=>p.audio).find(x=>x&&/-us\./.test(x));if(!u)throw 'no-us';return grab(u)}],
+ ['wiki',async()=>{const f='En-us-'+us+'.ogg';const r=await fetch('https://commons.wikimedia.org/w/api.php?action=query&titles=File:'+f+'&prop=imageinfo&iiprop=url&format=json&origin=*');if(!r.ok)throw 'HTTP '+r.status;const j=await r.json();const p=Object.values(j.query.pages)[0];if(!p.imageinfo)throw 'none';const u=p.imageinfo[0].url;return grab(u.replace('/commons/','/commons/transcoded/')+'/'+f+'.mp3')}],
+ ['youdao',()=>grab('https://dict.youdao.com/dictvoice?audio='+w+'&type=2')],
+ ['gtts',()=>grab('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q='+w)]];
+ const errs=[];
+ for(const[n,f]of src){try{c.audio=await f();c.err='';c.tries=0;await put(c);return}catch(e){errs.push(n+': '+(e&&e.message||e))}}
+ c.err=errs.join(' | ');c.tries=(c.tries||0)+1;if(c.tries>=3&&navigator.onLine)c.noaudio=1;await put(c);
 }
 async function fetchPending(){for(const c of await all())await getAudio(c);if(S.tab==='list')go('list')}
 function tts(t){try{speechSynthesis.cancel();speechSynthesis.resume();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';const v=speechSynthesis.getVoices().find(v=>v.lang==='en-US'||v.lang==='en_US');if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
@@ -99,7 +103,7 @@ function add(){
 /* ---- list ---- */
 async function list(){
  const cs=(await all()).sort((a,b)=>b.created-a.created);
- m.innerHTML=`<h3>کلمات (${cs.length})</h3><button class='b g' id=rt style='width:100%;margin-bottom:10px'>دانلود دوباره‌ی صداها ⟳</button>`+cs.map(c=>`<div class=row><button data-p=${c.id}>🔊</button><div class=t><div dir=ltr style="text-align:left"><b>${esc(c.en)}</b></div><div dir=auto>${esc(c.fa)}</div><small>جعبه ${c.box} · ${c.audio?'صدا ذخیره شد ✓':c.noaudio?'صدای گوشی':'در انتظار دانلود ⏳'}</small></div><button data-d=${c.id}>🗑</button></div>`).join('');
+ m.innerHTML=`<h3>کلمات (${cs.length})</h3><button class='b g' id=rt style='width:100%;margin-bottom:10px'>دانلود دوباره‌ی صداها ⟳</button>`+cs.map(c=>`<div class=row><button data-p=${c.id}>🔊</button><div class=t><div dir=ltr style="text-align:left"><b>${esc(c.en)}</b></div><div dir=auto>${esc(c.fa)}</div><small>جعبه ${c.box} · ${c.audio?'صدا ذخیره شد ✓':c.noaudio?'صدای گوشی':'در انتظار دانلود ⏳'}</small>${!c.audio&&c.err?'<br><small dir=ltr style="display:block;text-align:left;font-size:10px">'+esc(c.err)+'</small>':''}</div><button data-d=${c.id}>🗑</button></div>`).join('');
  m.onclick=async e=>{const p=e.target.dataset.p,d=e.target.dataset.d;
   if(e.target.id==='rt'){for(const c of cs)if(!c.audio){c.tries=0;c.noaudio=0;await put(c)}e.target.textContent='در حال دانلود…';await fetchPending();list();return}
   if(p)play(cs.find(c=>c.id==p));
