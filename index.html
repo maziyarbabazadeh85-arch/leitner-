@@ -1,0 +1,143 @@
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="لایتنر">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><title>جعبه لایتنر</title>
+<style>
+:root{--bg:#f1f5f9;--fg:#0f172a;--card:#fff;--mut:#64748b;--ac:#2563eb;--bd:#e2e8f0}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--fg:#f1f5f9;--card:#1e293b;--mut:#94a3b8;--ac:#38bdf8;--bd:#334155}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}body{background:var(--bg);color:var(--fg);font:16px -apple-system,system-ui,Tahoma,sans-serif;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+main{flex:1;overflow:auto;padding:16px}
+nav{display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:12px 4px;background:none;border:0;color:var(--mut);font:inherit;font-size:13px}nav button.on{color:var(--ac);font-weight:700}
+button{font:inherit}.b{background:var(--ac);color:#fff;border:0;border-radius:12px;padding:13px 18px;font-weight:700}
+.b.g{background:var(--card);color:var(--fg);border:1px solid var(--bd)}
+input,textarea,select{width:100%;font:inherit;padding:12px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--fg);margin:6px 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:20px;min-height:230px;padding:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+.txt{font-size:30px;font-weight:700;word-break:break-word;white-space:pre-wrap}.lab{color:var(--mut);font-size:12px}
+.snd{font-size:26px;background:var(--bg);border:1px solid var(--bd);border-radius:50%;width:56px;height:56px}
+.flip{display:block;margin:40px auto 14px;width:70%}
+.ans{display:flex;gap:10px}.ans button{flex:1}
+.meta{color:var(--mut);font-size:13px;margin-bottom:10px;text-align:center}
+.row{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:8px}
+.row .t{flex:1;min-width:0}.row small{color:var(--mut)}.row button{background:none;border:0;font-size:20px}
+.boxes{display:flex;gap:6px;margin:14px 0}.boxes div{flex:1;background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:8px 0;text-align:center;font-size:12px;color:var(--mut)}.boxes b{display:block;font-size:20px;color:var(--fg)}
+h3{margin:18px 0 6px}.c{text-align:center}.sl{display:flex;gap:6px}.sl>*{margin:4px 0!important}
+</style></head><body><main id="m"></main>
+<nav><button data-t="study">تمرین</button><button data-t="add">افزودن</button><button data-t="list">کلمات</button><button data-t="set">تنظیمات</button></nav>
+<script>
+const INT=[1,2,4,8,16],m=document.getElementById('m');
+const today=()=>{const d=new Date();return Math.floor((d.getTime()-d.getTimezoneOffset()*6e4)/864e5)};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let db;const open=()=>new Promise((res,rej)=>{const r=indexedDB.open('leitner',1);r.onupgradeneeded=()=>r.result.createObjectStore('cards',{keyPath:'id',autoIncrement:true});r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)});
+const st=k=>db.transaction('cards',k).objectStore('cards');
+const all=()=>new Promise(r=>{const q=st('readonly').getAll();q.onsuccess=()=>r(q.result)});
+const put=c=>new Promise(r=>{const q=st('readwrite').put(c);q.onsuccess=()=>r(q.result)});
+const del=id=>new Promise(r=>{const q=st('readwrite').delete(id);q.onsuccess=()=>r()});
+const DEF={days:Array(7).fill('en'),slots:[{t:'09:00',s:'day'},{t:'20:00',s:'day'}]};
+const load=()=>{try{return Object.assign({},DEF,JSON.parse(localStorage.getItem('lset')))}catch(e){return DEF}};
+const save=s=>localStorage.setItem('lset',JSON.stringify(s));
+const SIDE={en:'انگلیسی',fa:'فارسی'};
+
+/* ---- pronunciation: download once (US accent), keep in phone storage ---- */
+async function getAudio(c){
+ if(c.audio||c.noaudio)return;
+ try{
+  const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(c.en.trim().toLowerCase()));
+  if(r.status===404){c.noaudio=1;await put(c);return}
+  if(!r.ok)return;
+  const j=await r.json();
+  const u=j.flatMap(e=>e.phonetics||[]).map(p=>p.audio).find(x=>x&&/-us\./.test(x));
+  if(!u){c.noaudio=1;await put(c);return}
+  const a=await fetch(u);if(!a.ok)return;
+  c.audio=await a.blob();await put(c);
+ }catch(e){}
+}
+async function fetchPending(){for(const c of await all())await getAudio(c);if(S.tab==='list')go('list')}
+function tts(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';const v=speechSynthesis.getVoices().find(v=>v.lang==='en-US'||v.lang==='en_US');if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
+function play(c){if(c.audio){const u=URL.createObjectURL(c.audio),a=new Audio(u);a.onended=()=>URL.revokeObjectURL(u);a.play().catch(()=>tts(c.en))}else tts(c.en)}
+
+/* ---- study ---- */
+const S={tab:'study',Q:[],cur:null,flipped:false,side:'en',run:false};
+function pickSide(){const s=load(),n=new Date(),mn=n.getHours()*60+n.getMinutes();let b=null;
+ for(const x of s.slots){const[h,mi]=x.t.split(':'),v=h*60+ +mi;if(v<=mn&&(!b||v>b.v))b={v,s:x.s}}
+ return b&&b.s!=='day'?b.s:s.days[n.getDay()]}
+async function study(){
+ if(S.run&&S.cur)return card();
+ const cs=await all(),t=today(),due=cs.filter(c=>c.due<=t);
+ const cnt=[1,2,3,4,5].map(b=>cs.filter(c=>c.box===b).length);
+ m.innerHTML=`<div class=c><h3>جعبه لایتنر</h3><p class=meta>${due.length} کارت برای امروز آماده است</p></div>
+ <div class=boxes>${cnt.map((n,i)=>`<div>جعبه ${i+1}<b>${n}</b></div>`).join('')}</div>
+ ${due.length?`<div class=c><p class=meta>شروع از سمت: <b>${SIDE[pickSide()]}</b></p><button class=b id=go>شروع تمرین</button></div>`:`<p class=c>${cs.length?'امروز کارتی برای مرور نداری 🎉':'اول از تب «افزودن» کلمه وارد کن.'}</p>`}`;
+ const g=document.getElementById('go');if(g)g.onclick=()=>{S.Q=due.sort((a,b)=>a.box-b.box);S.side=pickSide();S.run=true;nextCard()};
+}
+function nextCard(){S.cur=S.Q.shift()||null;S.flipped=false;if(!S.cur){S.run=false;m.innerHTML='<div class=c><h3>تمرین امروز تمام شد 🎉</h3><button class="b" onclick="go(\'study\')">بازگشت</button></div>';return}card()}
+function card(){
+ const c=S.cur,en=(S.side==='en')!==S.flipped,txt=en?c.en:c.fa;
+ m.innerHTML=`<div class=meta>جعبه ${c.box} · ${S.Q.length+1} کارت</div>
+ <div class=card><div class=lab>${en?'English':'فارسی / توضیح'}</div><div class=txt dir=${en?'ltr':'auto'}>${esc(txt)}</div>${en?'<button class=snd id=snd>🔊</button>':''}</div>
+ <button class="b g flip" id=flip>${S.flipped?'برگرداندن کارت':'دیدن پشت کارت'} ↻</button>
+ ${S.flipped?'<div class=ans><button class="b g" id=no>❌ نمی‌دانستم</button><button class=b id=ok>✅ می‌دانستم</button></div>':''}`;
+ const sn=document.getElementById('snd');if(sn)sn.onclick=()=>play(c);
+ document.getElementById('flip').onclick=()=>{S.flipped=!S.flipped;card()};
+ if(S.flipped){document.getElementById('ok').onclick=()=>ans(true);document.getElementById('no').onclick=()=>ans(false)}
+}
+async function ans(ok){const c=S.cur;c.box=ok?Math.min(5,c.box+1):1;c.due=today()+INT[c.box-1];await put(c);nextCard()}
+
+/* ---- add ---- */
+function add(){
+ m.innerHTML=`<h3>کلمه‌ی جدید</h3><label>انگلیسی</label><input id=en dir=ltr autocapitalize=none autocorrect=off>
+ <label>فارسی یا توضیح</label><textarea id=fa rows=3 dir=auto></textarea><button class=b id=ad>افزودن به جعبه ۱</button><p class=meta id=msg></p>`;
+ document.getElementById('ad').onclick=async()=>{
+  const en=document.getElementById('en').value.trim(),fa=document.getElementById('fa').value.trim();
+  if(!en||!fa)return msg.textContent='هر دو طرف کارت را پر کن.';
+  const c={en,fa,box:1,due:today(),created:Date.now()};c.id=await put(c);
+  document.getElementById('en').value='';document.getElementById('fa').value='';
+  msg.textContent=navigator.onLine?'اضافه شد؛ تلفظ در حال دانلود…':'اضافه شد؛ تلفظ بعداً با اینترنت دانلود می‌شود.';
+  getAudio(c).then(()=>{if(S.tab==='add')msg.textContent+=' ✓'});
+ };
+}
+
+/* ---- list ---- */
+async function list(){
+ const cs=(await all()).sort((a,b)=>b.created-a.created);
+ m.innerHTML=`<h3>کلمات (${cs.length})</h3>`+cs.map(c=>`<div class=row><button data-p=${c.id}>🔊</button><div class=t><div dir=ltr style="text-align:left"><b>${esc(c.en)}</b></div><div dir=auto>${esc(c.fa)}</div><small>جعبه ${c.box} · ${c.audio?'صدا ذخیره شد ✓':c.noaudio?'صدای گوشی':'در انتظار دانلود ⏳'}</small></div><button data-d=${c.id}>🗑</button></div>`).join('');
+ m.onclick=async e=>{const p=e.target.dataset.p,d=e.target.dataset.d;
+  if(p)play(cs.find(c=>c.id==p));
+  if(d&&confirm('این کارت حذف شود؟')){await del(+d);list()}};
+}
+
+/* ---- settings + alarm file ---- */
+const DN=[['شنبه',6],['یکشنبه',0],['دوشنبه',1],['سه‌شنبه',2],['چهارشنبه',3],['پنجشنبه',4],['جمعه',5]];
+function setts(){
+ const s=load();
+ m.innerHTML=`<h3>شروع کارت‌ها در هر روز از سمت</h3>`+DN.map(([n,i])=>`<div class=sl><span style="width:90px;padding-top:14px">${n}</span><select data-day=${i}><option value=en ${s.days[i]==='en'?'selected':''}>انگلیسی</option><option value=fa ${s.days[i]==='fa'?'selected':''}>فارسی</option></select></div>`).join('')+
+ `<h3>ساعت‌های تمرین و آلارم</h3><p class=meta>هر ساعت می‌تواند سمت شروع مخصوص خودش را داشته باشد.</p>`+
+ s.slots.map((x,i)=>`<div class=sl><input type=time value="${x.t}" data-st=${i}><select data-ss=${i}><option value=day ${x.s==='day'?'selected':''}>طبق روز</option><option value=en ${x.s==='en'?'selected':''}>انگلیسی</option><option value=fa ${x.s==='fa'?'selected':''}>فارسی</option></select><button class="b g" data-sx=${i}>✕</button></div>`).join('')+
+ `<button class="b g" id=as>+ ساعت جدید</button><h3>آلارم</h3><p class=meta>این دکمه یک فایل تقویم می‌سازد. آن را در Calendar گوشی اضافه کن تا هر روز سر ساعت‌ها حتی با برنامه‌ی بسته یا حالت پرواز آلارم بزند.</p><button class=b id=ics>ساخت فایل آلارم (تقویم)</button>`;
+ m.onchange=e=>{const t=e.target.dataset,s=load();
+  if(t.day!==undefined)s.days[t.day]=e.target.value;
+  if(t.st!==undefined)s.slots[t.st].t=e.target.value;
+  if(t.ss!==undefined)s.slots[t.ss].s=e.target.value;save(s)};
+ m.onclick=e=>{const s=load();
+  if(e.target.dataset.sx!==undefined){s.slots.splice(+e.target.dataset.sx,1);save(s);setts()}
+  if(e.target.id==='as'){s.slots.push({t:'12:00',s:'day'});save(s);setts()}
+  if(e.target.id==='ics')makeIcs()};
+}
+function makeIcs(){
+ const s=load(),p=n=>String(n).padStart(2,'0'),d=new Date(),ymd=d.getFullYear()+p(d.getMonth()+1)+p(d.getDate()),
+ z=d.toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+ let o='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//leitner//FA\r\nCALSCALE:GREGORIAN\r\n';
+ s.slots.forEach(x=>{const[h,mi]=x.t.split(':');
+  o+=`BEGIN:VEVENT\r\nUID:leitner-${h}${mi}@local\r\nDTSTAMP:${z}\r\nDTSTART:${ymd}T${h}${mi}00\r\nDURATION:PT10M\r\nRRULE:FREQ=DAILY\r\nSUMMARY:تمرین لایتنر\r\nBEGIN:VALARM\r\nTRIGGER:PT0S\r\nACTION:DISPLAY\r\nDESCRIPTION:وقت تمرین انگلیسی\r\nEND:VALARM\r\nEND:VEVENT\r\n`});
+ o+='END:VCALENDAR';
+ location.href=URL.createObjectURL(new Blob([o],{type:'text/calendar'}));
+}
+
+function go(t){S.tab=t;m.onclick=m.onchange=null;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));({study,add,list,set:setts})[t]()}
+document.querySelector('nav').onclick=e=>{if(e.target.dataset.t)go(e.target.dataset.t)};
+open().then(()=>{go('study');fetchPending();try{navigator.storage.persist()}catch(e){}});
+addEventListener('online',fetchPending);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
