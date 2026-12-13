@@ -46,6 +46,8 @@ async function getAudio(c){
  if(c.audio||c.noaudio)return;
  const raw=c.en.trim().toLowerCase(),w=encodeURIComponent(raw),us=encodeURIComponent(raw.replace(/\s+/g,'_'));
  const src=[
+ ['se-matthew',()=>grab('https://api.streamelements.com/kappa/v2/speech?voice=Matthew&text='+w)],
+ ['se-joanna',()=>grab('https://api.streamelements.com/kappa/v2/speech?voice=Joanna&text='+w)],
  ['google-dict',()=>grab('https://ssl.gstatic.com/dictionary/static/sounds/20200429/'+us+'--_us_1.mp3')],
  ['dictapi',async()=>{const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+w);if(!r.ok)throw 'HTTP '+r.status;const j=await r.json();const u=j.flatMap(e=>e.phonetics||[]).map(p=>p.audio).find(x=>x&&/-us\./.test(x));if(!u)throw 'no-us';return grab(u)}],
  ['wiki',async()=>{const f='En-us-'+us+'.ogg';const r=await fetch('https://commons.wikimedia.org/w/api.php?action=query&titles=File:'+f+'&prop=imageinfo&iiprop=url&format=json&origin=*');if(!r.ok)throw 'HTTP '+r.status;const j=await r.json();const p=Object.values(j.query.pages)[0];if(!p.imageinfo)throw 'none';const u=p.imageinfo[0].url;return grab(u.replace('/commons/','/commons/transcoded/')+'/'+f+'.mp3')}],
