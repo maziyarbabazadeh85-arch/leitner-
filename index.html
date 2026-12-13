@@ -45,20 +45,19 @@ async function grab(u){const r=await fetch(u);if(!r.ok)throw 'HTTP '+r.status;le
 async function getAudio(c){
  if(c.audio||c.noaudio)return;
  const raw=c.en.trim().toLowerCase(),w=encodeURIComponent(raw),us=encodeURIComponent(raw.replace(/\s+/g,'_'));
+ const key=localStorage.getItem('lkey');
  const src=[
- ['se-matthew',()=>grab('https://api.streamelements.com/kappa/v2/speech?voice=Matthew&text='+w)],
- ['se-joanna',()=>grab('https://api.streamelements.com/kappa/v2/speech?voice=Joanna&text='+w)],
- ['google-dict',()=>grab('https://ssl.gstatic.com/dictionary/static/sounds/20200429/'+us+'--_us_1.mp3')],
- ['dictapi',async()=>{const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+w);if(!r.ok)throw 'HTTP '+r.status;const j=await r.json();const u=j.flatMap(e=>e.phonetics||[]).map(p=>p.audio).find(x=>x&&/-us\./.test(x));if(!u)throw 'no-us';return grab(u)}],
- ['wiki',async()=>{const f='En-us-'+us+'.ogg';const r=await fetch('https://commons.wikimedia.org/w/api.php?action=query&titles=File:'+f+'&prop=imageinfo&iiprop=url&format=json&origin=*');if(!r.ok)throw 'HTTP '+r.status;const j=await r.json();const p=Object.values(j.query.pages)[0];if(!p.imageinfo)throw 'none';const u=p.imageinfo[0].url;return grab(u.replace('/commons/','/commons/transcoded/')+'/'+f+'.mp3')}],
- ['youdao',()=>grab('https://dict.youdao.com/dictvoice?audio='+w+'&type=2')],
- ['gtts',()=>grab('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en-US&q='+w)]];
+ ...(key?[['voicerss',()=>grab('https://api.voicerss.org/?key='+encodeURIComponent(key)+'&hl=en-us&c=MP3&f=44khz_16bit_stereo&src='+w)]]:[]),
+ ['wiki',async()=>{const f='En-us-'+us+'.ogg';const r=await fetch('https://commons.wikimedia.org/w/api.php?action=query&titles=File:'+f+'&prop=videoinfo&viprop=derivatives&format=json&origin=*');if(!r.ok)throw 'HTTP '+r.status;const j=await r.json();const p=Object.values(j.query.pages)[0];const d=p.videoinfo&&p.videoinfo[0].derivatives;if(!d)throw 'none';const m=d.find(x=>/mpeg/.test(x.type));if(!m)throw 'no-mp3';return grab(m.src)}],
+ ['dictapi',async()=>{const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+w);if(!r.ok)throw 'HTTP '+r.status;const j=await r.json();const u=j.flatMap(e=>e.phonetics||[]).map(p=>p.audio).find(x=>x&&/-us\./.test(x));if(!u)throw 'no-us';return grab(u)}]];
  const errs=[];
  for(const[n,f]of src){try{c.audio=await f();c.err='';c.tries=0;await put(c);return}catch(e){errs.push(n+': '+(e&&e.message||e))}}
  c.err=errs.join(' | ');c.tries=(c.tries||0)+1;if(c.tries>=3&&navigator.onLine)c.noaudio=1;await put(c);
 }
 async function fetchPending(){for(const c of await all())await getAudio(c);if(S.tab==='list')go('list')}
-function tts(t){try{speechSynthesis.cancel();speechSynthesis.resume();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';const v=speechSynthesis.getVoices().find(v=>v.lang==='en-US'||v.lang==='en_US');if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
+function pickVoice(){try{const vs=speechSynthesis.getVoices().filter(v=>/^en[-_]US$/i.test(v.lang));const want=localStorage.getItem('lvoice');const f=vs.find(x=>x.name===want);if(f)return f;const sc=x=>(/premium/i.test(x.name)?3:/enhanced/i.test(x.name)?2:0)+(/samantha|ava|allison|evan|nathan|tom|nicky/i.test(x.name)?1:0);return vs.sort((a,b)=>sc(b)-sc(a))[0]}catch(e){}}
+function tts(t){try{speechSynthesis.cancel();speechSynthesis.resume();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=.9;const v=pickVoice();if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
+function vopts(){const w=localStorage.getItem('lvoice')||'';const vs=speechSynthesis.getVoices().filter(v=>/^en[-_]US$/i.test(v.lang));return vs.length?vs.map(v=>'<option '+(v.name===w?'selected':'')+'>'+esc(v.name)+'</option>').join(''):'<option>خودکار</option>'}
 function play(c){if(c.audio){const u=URL.createObjectURL(c.audio),a=new Audio(u);a.onended=()=>URL.revokeObjectURL(u);a.play().catch(()=>tts(c.en))}else tts(c.en)}
 
 /* ---- study ---- */
@@ -119,15 +118,15 @@ function setts(){
  m.innerHTML=`<h3>شروع کارت‌ها در هر روز از سمت</h3>`+DN.map(([n,i])=>`<div class=sl><span style="width:90px;padding-top:14px">${n}</span><select data-day=${i}><option value=en ${s.days[i]==='en'?'selected':''}>انگلیسی</option><option value=fa ${s.days[i]==='fa'?'selected':''}>فارسی</option></select></div>`).join('')+
  `<h3>ساعت‌های تمرین و آلارم</h3><p class=meta>هر ساعت می‌تواند سمت شروع مخصوص خودش را داشته باشد.</p>`+
  s.slots.map((x,i)=>`<div class=sl><input type=time value="${x.t}" data-st=${i}><select data-ss=${i}><option value=day ${x.s==='day'?'selected':''}>طبق روز</option><option value=en ${x.s==='en'?'selected':''}>انگلیسی</option><option value=fa ${x.s==='fa'?'selected':''}>فارسی</option></select><button class="b g" data-sx=${i}>✕</button></div>`).join('')+
- `<button class="b g" id=as>+ ساعت جدید</button><h3>آلارم</h3><p class=meta>این دکمه یک فایل تقویم می‌سازد. آن را در Calendar گوشی اضافه کن تا هر روز سر ساعت‌ها حتی با برنامه‌ی بسته یا حالت پرواز آلارم بزند.</p><button class=b id=ics>ساخت فایل آلارم (تقویم)</button>`;
- m.onchange=e=>{const t=e.target.dataset,s=load();
+ `<button class="b g" id=as>+ ساعت جدید</button><h3>صدای تلفظ آمریکایی</h3><p class=meta>صدای خود گوشی (آفلاین). برای کیفیت بهتر در تنظیمات iPhone یک صدای Enhanced یا Premium انگلیسی آمریکایی دانلود کن.</p><select id=vs>${vopts()}</select><button class="b g" id=vt style="width:100%">تست صدا 🔊</button><label class=meta>کلید VoiceRSS (اختیاری، برای دانلود فایل صدا)</label><input id=vk dir=ltr value="${esc(localStorage.getItem('lkey')||'')}"><h3>آلارم</h3><p class=meta>این دکمه یک فایل تقویم می‌سازد. آن را در Calendar گوشی اضافه کن تا هر روز سر ساعت‌ها حتی با برنامه‌ی بسته یا حالت پرواز آلارم بزند.</p><button class=b id=ics>ساخت فایل آلارم (تقویم)</button>`;
+ m.onchange=e=>{const t=e.target.dataset,s=load();if(e.target.id==='vs')localStorage.setItem('lvoice',e.target.value);if(e.target.id==='vk')localStorage.setItem('lkey',e.target.value.trim());
   if(t.day!==undefined)s.days[t.day]=e.target.value;
   if(t.st!==undefined)s.slots[t.st].t=e.target.value;
   if(t.ss!==undefined)s.slots[t.ss].s=e.target.value;save(s)};
  m.onclick=e=>{const s=load();
   if(e.target.dataset.sx!==undefined){s.slots.splice(+e.target.dataset.sx,1);save(s);setts()}
   if(e.target.id==='as'){s.slots.push({t:'12:00',s:'day'});save(s);setts()}
-  if(e.target.id==='ics')makeIcs()};
+  if(e.target.id==='ics')makeIcs();if(e.target.id==='vt')tts('Hello. This is the American voice. Take off. Apple.')};
 }
 function makeIcs(){
  const s=load(),p=n=>String(n).padStart(2,'0'),d=new Date(),ymd=d.getFullYear()+p(d.getMonth()+1)+p(d.getDate()),
@@ -143,5 +142,6 @@ function go(t){S.tab=t;m.onclick=m.onchange=null;document.querySelectorAll('nav 
 document.querySelector('nav').onclick=e=>{if(e.target.dataset.t)go(e.target.dataset.t)};
 open().then(()=>{go('study');fetchPending();try{navigator.storage.persist()}catch(e){}});
 addEventListener('online',fetchPending);
+try{speechSynthesis.onvoiceschanged=()=>{if(S.tab==='set')setts()}}catch(e){}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
